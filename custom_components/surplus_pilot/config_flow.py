@@ -65,6 +65,11 @@ from .const import (
     CONF_PV_SENSOR,
     CONF_STALE_MINUTES,
     CONF_TIBBER_HOME,
+    CONF_EPEX_FACTOR,
+    CONF_EPEX_OFFSET,
+    CONF_EPEX_UNTIL,
+    CONF_EPEX_ZONE,
+    DEFAULT_EPEX_ZONE,
     DEFAULT_BATTERY_CAPACITY_KWH,
     DEFAULT_BATTERY_MIN_SOC,
     DEFAULT_CAR_CAPACITY_KWH,
@@ -79,6 +84,7 @@ from .const import (
     DOMAIN,
     KIND_CLIMATE,
     KIND_SWITCH,
+    PRICE_EPEX,
     PRICE_NONE,
     PRICE_SENSOR,
     PRICE_TIBBER,
@@ -122,11 +128,15 @@ def energy_schema(d: dict) -> vol.Schema:
         vol.Required(CONF_STALE_MINUTES, default=d.get(CONF_STALE_MINUTES, DEFAULT_STALE_MINUTES)):
             _num(5, 120, 1, "min"),
         vol.Required(CONF_PRICE_SOURCE, default=d.get(CONF_PRICE_SOURCE, PRICE_NONE)): sel.SelectSelector(
-            sel.SelectSelectorConfig(options=[PRICE_NONE, PRICE_TIBBER, PRICE_SENSOR], translation_key="price_source",
+            sel.SelectSelectorConfig(options=[PRICE_NONE, PRICE_TIBBER, PRICE_EPEX, PRICE_SENSOR], translation_key="price_source",
                                      mode=sel.SelectSelectorMode.DROPDOWN)),
         vol.Optional(CONF_TIBBER_HOME, **_d(d, CONF_TIBBER_HOME)): str,
         vol.Optional(CONF_PRICE_SENSOR, **_d(d, CONF_PRICE_SENSOR)): _ent("sensor"),
         vol.Optional(CONF_PRICE_HISTORY_SENSOR, **_d(d, CONF_PRICE_HISTORY_SENSOR)): _ent("sensor"),
+        vol.Required(CONF_EPEX_ZONE, default=d.get(CONF_EPEX_ZONE, DEFAULT_EPEX_ZONE)): str,
+        vol.Required(CONF_EPEX_FACTOR, default=d.get(CONF_EPEX_FACTOR, 1.0)): _num(0, 5, "any"),
+        vol.Required(CONF_EPEX_OFFSET, default=d.get(CONF_EPEX_OFFSET, 0.0)): _num(-1, 2, "any", "€/kWh"),
+        vol.Optional(CONF_EPEX_UNTIL, **_d(d, CONF_EPEX_UNTIL)): sel.DateSelector(),
     })
 
 
@@ -228,7 +238,7 @@ class PilotOptionsFlow(OptionsFlow):
         if user_input is not None:
             data = self._data
             for k in (CONF_GRID_EXPORT_SENSOR, CONF_BATTERY_SOC_SENSOR, CONF_BATTERY_POWER_SENSOR, CONF_TIBBER_HOME,
-                      CONF_PRICE_SENSOR, CONF_PRICE_HISTORY_SENSOR):
+                      CONF_PRICE_SENSOR, CONF_PRICE_HISTORY_SENSOR, CONF_EPEX_UNTIL):
                 data.pop(k, None)
             data.update(user_input)
             return self._save(data)

@@ -17,7 +17,11 @@
           "price_source": "Strompreise",
           "tibber_home": "Tibber-Zuhause (optional)",
           "price_history_sensor": "Aktueller Strompreis für die Historie (optional)",
-          "price_sensor": "Preissensor mit Prognose"
+          "price_sensor": "Preissensor mit Prognose",
+          "epex_zone": "Börsen-Gebotszone",
+          "epex_factor": "Faktor auf den Börsenpreis",
+          "epex_offset": "Aufschlag auf den Börsenpreis",
+          "epex_until": "Börsenpreise bis einschließlich (optional)"
         },
         "data_description": {
           "pv_sensor": "Aktuelle PV-Erzeugung (W oder kW).",
@@ -30,7 +34,11 @@
           "stale_minutes": "Ein Sensor, der länger nichts meldet, gilt als eingefroren.",
           "price_source": "Nur fürs Netzladen, wenn die PV eine Abfahrt nicht schafft.",
           "price_history_sensor": "Füllt die Preis-Historie aus seiner Statistik, damit die Billig-Schwelle ab Tag 1 funktioniert.",
-          "price_sensor": "Z. B. Nordpool oder EPEX Spot (Attribute mit künftigen Preisen)."
+          "price_sensor": "Z. B. Nordpool oder EPEX Spot (Attribute mit künftigen Preisen).",
+          "epex_zone": "Day-Ahead-Preise von Energy-Charts (z. B. DE-LU, AT, NL, BE, FR).",
+          "epex_factor": "Preis = Faktor × Börsenpreis €/kWh + Aufschlag (z. B. 1,19 für 19 % MwSt.).",
+          "epex_offset": "Netzentgelt, Umlagen und Marge in €/kWh (brutto).",
+          "epex_until": "Letzter Tag mit Börsenpreisen, z. B. Ende eines dynamischen Vertrags. Leer = immer."
         }
       }
     },
@@ -66,7 +74,11 @@
           "price_source": "Strompreise",
           "tibber_home": "Tibber-Zuhause (optional)",
           "price_history_sensor": "Aktueller Strompreis für die Historie (optional)",
-          "price_sensor": "Preissensor mit Prognose"
+          "price_sensor": "Preissensor mit Prognose",
+          "epex_zone": "Börsen-Gebotszone",
+          "epex_factor": "Faktor auf den Börsenpreis",
+          "epex_offset": "Aufschlag auf den Börsenpreis",
+          "epex_until": "Börsenpreise bis einschließlich (optional)"
         },
         "data_description": {
           "pv_sensor": "Aktuelle PV-Erzeugung (W oder kW).",
@@ -79,7 +91,11 @@
           "stale_minutes": "Ein Sensor, der länger nichts meldet, gilt als eingefroren.",
           "price_source": "Nur fürs Netzladen, wenn die PV eine Abfahrt nicht schafft.",
           "price_history_sensor": "Füllt die Preis-Historie aus seiner Statistik, damit die Billig-Schwelle ab Tag 1 funktioniert.",
-          "price_sensor": "Z. B. Nordpool oder EPEX Spot (Attribute mit künftigen Preisen)."
+          "price_sensor": "Z. B. Nordpool oder EPEX Spot (Attribute mit künftigen Preisen).",
+          "epex_zone": "Day-Ahead-Preise von Energy-Charts (z. B. DE-LU, AT, NL, BE, FR).",
+          "epex_factor": "Preis = Faktor × Börsenpreis €/kWh + Aufschlag (z. B. 1,19 für 19 % MwSt.).",
+          "epex_offset": "Netzentgelt, Umlagen und Marge in €/kWh (brutto).",
+          "epex_until": "Letzter Tag mit Börsenpreisen, z. B. Ende eines dynamischen Vertrags. Leer = immer."
         }
       },
       "car": {
@@ -178,6 +194,7 @@
       "options": {
         "none": "Keine",
         "tibber": "Tibber",
+        "epex": "Börsenpreis (Energy-Charts)",
         "sensor": "Preissensor"
       }
     },

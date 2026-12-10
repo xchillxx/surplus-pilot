@@ -26,11 +26,19 @@ CONF_PRICE_SOURCE = "price_source"
 CONF_TIBBER_HOME = "tibber_home"
 CONF_PRICE_SENSOR = "price_sensor"
 CONF_PRICE_HISTORY_SENSOR = "price_history_sensor"
+CONF_EPEX_ZONE = "epex_zone"
+CONF_EPEX_FACTOR = "epex_factor"
+CONF_EPEX_OFFSET = "epex_offset"
+CONF_EPEX_UNTIL = "epex_until"
 CONF_PV_END_BEFORE_SUNSET_H = "pv_end_before_sunset_h"
 
 PRICE_NONE = "none"
 PRICE_TIBBER = "tibber"
 PRICE_SENSOR = "sensor"
+PRICE_EPEX = "epex"
+
+DEFAULT_EPEX_ZONE = "DE-LU"
+EPEX_URL = "https://api.energy-charts.info/price"
 
 DEFAULT_BATTERY_CAPACITY_KWH = 10.0
 DEFAULT_BATTERY_MIN_SOC = 15.0

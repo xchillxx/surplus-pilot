@@ -4,11 +4,14 @@ except PV and (load or grid) — nothing is tied to a vendor."""
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
+import aiohttp
 from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
+from .const import EPEX_URL
 from .planner import ForecastHour, PriceSlot
 
 _LOGGER = logging.getLogger(__name__)
@@ -165,6 +168,42 @@ async def async_tibber_prices(hass: HomeAssistant, home: str | None, start: date
         except (KeyError, TypeError, ValueError):
             continue
     return _to_slots(pts)
+
+
+async def async_epex_prices(hass: HomeAssistant, zone: str, factor: float, offset: float,
+                            start: datetime, end: datetime) -> list[PriceSlot] | None:
+    """Day-ahead exchange prices straight from Energy-Charts (Fraunhofer ISE,
+    free, no key), turned into the consumer price: factor x EUR/MWh / 1000
+    + offset (EUR/kWh). Dynamic tariffs are usually exactly that (e.g. VAT
+    as factor, grid fees and levies as offset)."""
+    iso = lambda t: dt_util.as_utc(t).strftime("%Y-%m-%dT%H:%MZ")
+    try:
+        session = async_get_clientsession(hass)
+        async with session.get(EPEX_URL, params={"bzn": zone, "start": iso(start), "end": iso(end)},
+                               timeout=aiohttp.ClientTimeout(total=30)) as r:
+            r.raise_for_status()
+            d = await r.json(content_type=None)
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("Energy-Charts prices failed", exc_info=True)
+        return None
+    pts = []
+    for t, mwh in zip(d.get("unix_seconds") or [], d.get("price") or []):
+        if t is None or mwh is None:
+            continue
+        pts.append((dt_util.as_local(dt_util.utc_from_timestamp(float(t))),
+                    round(factor * float(mwh) / 1000.0 + offset, 5)))
+    return _to_slots(pts) if pts else None
+
+
+def epex_end(until) -> datetime | None:
+    """'Until and including' a day -> local midnight after it (None = open)."""
+    if not until:
+        return None
+    try:
+        d = until if isinstance(until, date) else date.fromisoformat(str(until)[:10])
+    except ValueError:
+        return None
+    return dt_util.as_local(datetime.combine(d + timedelta(days=1), time(0), dt_util.get_default_time_zone()))
 
 
 _LIST_KEYS = ("raw_today", "raw_tomorrow", "data", "prices", "forecast", "today", "tomorrow")

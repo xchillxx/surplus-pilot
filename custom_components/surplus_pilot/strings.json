@@ -17,7 +17,11 @@
           "price_source": "Electricity prices",
           "tibber_home": "Tibber home name (optional)",
           "price_history_sensor": "Current price sensor for history (optional)",
-          "price_sensor": "Price sensor with forecast"
+          "price_sensor": "Price sensor with forecast",
+          "epex_zone": "Exchange bidding zone",
+          "epex_factor": "Exchange price factor",
+          "epex_offset": "Exchange price surcharge",
+          "epex_until": "Exchange prices until (optional)"
         },
         "data_description": {
           "pv_sensor": "Current PV production (W or kW).",
@@ -30,7 +34,11 @@
           "stale_minutes": "A sensor silent for longer is treated as frozen.",
           "price_source": "Only used for grid charging when PV can't make a departure.",
           "price_history_sensor": "Seeds the price history from its statistics, so the cheap threshold works from day one.",
-          "price_sensor": "E.g. Nordpool or EPEX Spot (attributes with future prices)."
+          "price_sensor": "E.g. Nordpool or EPEX Spot (attributes with future prices).",
+          "epex_zone": "Day-ahead prices from Energy-Charts (e.g. DE-LU, AT, NL, BE, FR).",
+          "epex_factor": "Price = factor × exchange €/kWh + surcharge (e.g. 1.19 for 19 % VAT).",
+          "epex_offset": "Grid fees, levies and margin in €/kWh (gross).",
+          "epex_until": "Last day with exchange prices, e.g. when a dynamic contract ends. Empty = always."
         }
       }
     },
@@ -66,7 +74,11 @@
           "price_source": "Electricity prices",
           "tibber_home": "Tibber home name (optional)",
           "price_history_sensor": "Current price sensor for history (optional)",
-          "price_sensor": "Price sensor with forecast"
+          "price_sensor": "Price sensor with forecast",
+          "epex_zone": "Exchange bidding zone",
+          "epex_factor": "Exchange price factor",
+          "epex_offset": "Exchange price surcharge",
+          "epex_until": "Exchange prices until (optional)"
         },
         "data_description": {
           "pv_sensor": "Current PV production (W or kW).",
@@ -79,7 +91,11 @@
           "stale_minutes": "A sensor silent for longer is treated as frozen.",
           "price_source": "Only used for grid charging when PV can't make a departure.",
           "price_history_sensor": "Seeds the price history from its statistics, so the cheap threshold works from day one.",
-          "price_sensor": "E.g. Nordpool or EPEX Spot (attributes with future prices)."
+          "price_sensor": "E.g. Nordpool or EPEX Spot (attributes with future prices).",
+          "epex_zone": "Day-ahead prices from Energy-Charts (e.g. DE-LU, AT, NL, BE, FR).",
+          "epex_factor": "Price = factor × exchange €/kWh + surcharge (e.g. 1.19 for 19 % VAT).",
+          "epex_offset": "Grid fees, levies and margin in €/kWh (gross).",
+          "epex_until": "Last day with exchange prices, e.g. when a dynamic contract ends. Empty = always."
         }
       },
       "car": {
@@ -178,6 +194,7 @@
       "options": {
         "none": "None",
         "tibber": "Tibber",
+        "epex": "Exchange price (Energy-Charts)",
         "sensor": "Price sensor"
       }
     },

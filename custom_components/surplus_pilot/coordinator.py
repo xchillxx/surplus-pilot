@@ -68,7 +68,12 @@ from .const import (
     CONF_PV_SENSOR,
     CONF_STALE_MINUTES,
     CONF_TIBBER_HOME,
+    CONF_EPEX_FACTOR,
+    CONF_EPEX_OFFSET,
+    CONF_EPEX_UNTIL,
+    CONF_EPEX_ZONE,
     DEFAULT_BATTERY_CAPACITY_KWH,
+    DEFAULT_EPEX_ZONE,
     DEFAULT_BATTERY_MIN_SOC,
     DEFAULT_CAR_CAPACITY_KWH,
     DEFAULT_CAR_EFFICIENCY,
@@ -88,6 +93,7 @@ from .const import (
     KIND_CLIMATE,
     LOG_LENGTH,
     MODE_AUTO,
+    PRICE_EPEX,
     PRICE_SENSOR,
     PRICE_TIBBER,
     FEED_CAR_STEADY_MIN,
@@ -99,8 +105,10 @@ from .departures import all_departures, parse_hhmm
 from .solar_calibration import SolarOffsetCalibrator
 from .sources import (
     age_minutes,
+    async_epex_prices,
     async_solar_forecast,
     async_tibber_prices,
+    epex_end,
     is_on,
     number,
     plugged as plugged_state,
@@ -172,6 +180,7 @@ class PilotCoordinator(DataUpdateCoordinator):
         self._forecast_at: datetime | None = None
         self._prices: list[P.PriceSlot] = []
         self._prices_at: datetime | None = None
+        self._epex_seeded = False
         self._car_slot = None
         self._soc_track: tuple[float, datetime, float] | None = None   # (reported SoC, last cycle, kWh since)
         self._calib_try: datetime | None = None
@@ -416,6 +425,9 @@ class PilotCoordinator(DataUpdateCoordinator):
             self._prices = sensor_prices(self.hass, self.cfg.get(CONF_PRICE_SENSOR)) or []
             self.store.archive_prices(self._prices, now, PRICE_ARCHIVE_DAYS)
             return
+        if src == PRICE_EPEX:
+            await self._refresh_epex(now)
+            return
         if src != PRICE_TIBBER:
             self._prices = []
             return
@@ -427,6 +439,31 @@ class PilotCoordinator(DataUpdateCoordinator):
         if rows:
             self._prices = rows
             self.store.archive_prices(rows, now, PRICE_ARCHIVE_DAYS)
+        elif not self._prices:
+            self._prices_at = now - timedelta(seconds=1700)  # retry in ~2 min
+
+    async def _refresh_epex(self, now: datetime) -> None:
+        """Exchange prices (Energy-Charts) as the tariff: factor x EPEX +
+        offset, optionally only up to and including a last day (e.g. until a
+        dynamic contract ends). The first fetch also fills the price archive
+        for the last 30 days, so the cheap threshold has no gap."""
+        until = epex_end(self.cfg.get(CONF_EPEX_UNTIL))
+        if until is not None and now >= until:
+            self._prices = []
+            return
+        if self._prices_at and (now - self._prices_at).total_seconds() < 1800 and self._prices:
+            return
+        self._prices_at = now
+        start = now - (timedelta(days=PRICE_ARCHIVE_DAYS) if not self._epex_seeded else timedelta(hours=1))
+        rows = await async_epex_prices(self.hass, self.cfg.get(CONF_EPEX_ZONE) or DEFAULT_EPEX_ZONE,
+                                       float(self.cfg.get(CONF_EPEX_FACTOR, 1.0)),
+                                       float(self.cfg.get(CONF_EPEX_OFFSET, 0.0)), start, now + timedelta(hours=40))
+        if rows and until is not None:
+            rows = [p for p in rows if p.start < until]
+        if rows:
+            self.store.archive_prices(rows, now, PRICE_ARCHIVE_DAYS)
+            self._epex_seeded = True
+            self._prices = [p for p in rows if p.end > now - timedelta(hours=1)]
         elif not self._prices:
             self._prices_at = now - timedelta(seconds=1700)  # retry in ~2 min
 

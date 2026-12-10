@@ -148,7 +148,11 @@ Only Home Assistant. Everything else is chosen from your own entities:
 - Grid feed-in power (lets devices run on the battery while you export anyway)
 - PV forecast — taken automatically from every integration that feeds the
   Energy dashboard (Forecast.Solar, Solcast, Open-Meteo Solar Forecast, …)
-- Electricity prices — Tibber, or any price sensor with a forecast attribute
+- Electricity prices — Tibber, the day-ahead exchange price straight from
+  [Energy-Charts](https://api.energy-charts.info) (no account, no key; your
+  tariff as `factor × exchange price + surcharge`, e.g. 1.19 × EPEX + grid
+  fees, optionally only up to a last day — handy when a dynamic contract
+  ends), or any price sensor with a forecast attribute
   (Nordpool `raw_today`/`raw_tomorrow`, EPEX Spot `data`, …). Optionally a
   current-price sensor whose statistics seed the price history on day one
 
