@@ -65,6 +65,7 @@ from .const import (
     CONF_PV_SENSOR,
     CONF_STALE_MINUTES,
     CONF_TIBBER_HOME,
+    CONF_EPEX_AFTER_PRICE,
     CONF_EPEX_FACTOR,
     CONF_EPEX_OFFSET,
     CONF_EPEX_UNTIL,
@@ -137,6 +138,7 @@ def energy_schema(d: dict) -> vol.Schema:
         vol.Required(CONF_EPEX_FACTOR, default=d.get(CONF_EPEX_FACTOR, 1.0)): _num(0, 5, "any"),
         vol.Required(CONF_EPEX_OFFSET, default=d.get(CONF_EPEX_OFFSET, 0.0)): _num(-1, 2, "any", "€/kWh"),
         vol.Optional(CONF_EPEX_UNTIL, **_d(d, CONF_EPEX_UNTIL)): sel.DateSelector(),
+        vol.Optional(CONF_EPEX_AFTER_PRICE, **_d(d, CONF_EPEX_AFTER_PRICE)): _num(0, 2, "any", "€/kWh"),
     })
 
 
@@ -238,7 +240,7 @@ class PilotOptionsFlow(OptionsFlow):
         if user_input is not None:
             data = self._data
             for k in (CONF_GRID_EXPORT_SENSOR, CONF_BATTERY_SOC_SENSOR, CONF_BATTERY_POWER_SENSOR, CONF_TIBBER_HOME,
-                      CONF_PRICE_SENSOR, CONF_PRICE_HISTORY_SENSOR, CONF_EPEX_UNTIL):
+                      CONF_PRICE_SENSOR, CONF_PRICE_HISTORY_SENSOR, CONF_EPEX_UNTIL, CONF_EPEX_AFTER_PRICE):
                 data.pop(k, None)
             data.update(user_input)
             return self._save(data)

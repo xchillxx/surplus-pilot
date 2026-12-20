@@ -30,6 +30,7 @@ CONF_EPEX_ZONE = "epex_zone"
 CONF_EPEX_FACTOR = "epex_factor"
 CONF_EPEX_OFFSET = "epex_offset"
 CONF_EPEX_UNTIL = "epex_until"
+CONF_EPEX_AFTER_PRICE = "epex_after_price"
 CONF_PV_END_BEFORE_SUNSET_H = "pv_end_before_sunset_h"
 
 PRICE_NONE = "none"

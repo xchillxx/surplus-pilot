@@ -47,6 +47,7 @@ TOMORROW_FORECAST_TRUST = 1.0  # the top-up is optional: no extra safety factor 
 DEVICE_MIN_RUN_H = 1.0         # a device only starts when it can run at least this long
 MIN_LIFT_PV_SHARE = 0.5        # obligation at minimum current only while PV carries half of it ...
 MIN_LIFT_PV_SHARE_KEEP = 0.4   # ... (0.4 to keep an already charging car going)
+MIN_LIFT_PRICE_GAP = 0.02      # no lift while the grid block before the departure is this much cheaper (EUR/kWh)
 CHEAP_BATTERY_MARGIN = 3.0     # cheap grid top-up only with the home battery at most this far above its min SoC
 CHEAP_PV_SOC_HYSTERESIS = 5.0  # a running cheap block with PV stops this far below the battery floor
 GRID_BLOCK_TOLERANCE = 0.005   # a running grid block continues while the price is within 0.5 ct of the block's mean
@@ -66,6 +67,7 @@ class PriceSlot:
     start: datetime
     end: datetime
     price: float
+    fixed: bool = False         # fixed tariff: same price all day, never "cheap"
 
 
 @dataclass
@@ -685,7 +687,8 @@ def _cheap_topup_now(inp: Inputs, dep: Departure | None,
     if from_grid <= 0.5:
         return False, 0.0, None, False
     in_block, block = _cheapest_free_slot_now(inp, end, from_grid, car.max_kw)
-    now_ok = inp.price_now is not None and inp.price_now <= inp.cheap_threshold
+    now_ok = (inp.price_now is not None and inp.price_now <= inp.cheap_threshold
+              and not any(p.fixed and p.start <= inp.now < p.end for p in inp.prices))
     waits = (now_ok and not in_block and not inp.battery_feeds_car and inp.pv_kw > inp.base_kw + 0.3
              and not cheap_pv_battery_ok(inp))
     return in_block and now_ok, from_grid, block, waits
@@ -749,7 +752,7 @@ def _cheapest_free_slot_now(inp: Inputs, end: datetime, kwh: float,
     for p in sorted(inp.prices, key=lambda x: x.start):   # hourly prices -> 15-min slots
         t = max(_floor_slot(p.start), now_slot)
         while t < p.end and t < end:
-            price: float | None = p.price if p.price <= inp.cheap_threshold else None
+            price: float | None = p.price if p.price <= inp.cheap_threshold and not p.fixed else None
             if price is not None and no_pv_slots and t > now_slot:
                 pv_kw = forecast_kwh(inp.forecast, t, t + SLOT) / 0.25
                 if pv_kw * CHEAP_FORECAST_TRUST > pv_limit:
@@ -848,6 +851,7 @@ def _make_plan(inp: Inputs) -> Plan:
 
     must_kw, need_kwh, uncovered, grid = 0.0, 0.0, 0.0, False
     block: tuple[datetime, datetime] | None = None
+    later_price: float | None = None   # mean price of the grid block planned for the departure
     car_reason = "kein_auto"
     car_ok = car is not None and car.present and (car.soc is None or car.soc < car.limit_soc)
     if car is not None and not car.present:
@@ -867,6 +871,7 @@ def _make_plan(inp: Inputs) -> Plan:
         if uncovered > 0 and inp.allow_grid_for_car:
             grid, blk = _grid_slot_now(inp, dep, uncovered, car.max_kw)
             block = _span(blk)
+            later_price = blk[2] if blk is not None else None
 
     devices: dict[str, DeviceDecision] = {}
     budget = {"pv_kw": inp.pv_kw, "grundlast_kw": inp.base_kw, "akku_ziel_kw": target_b}
@@ -916,7 +921,7 @@ def _make_plan(inp: Inputs) -> Plan:
             # draws from the grid (20.11. live: 13:15, 2.6 kW surplus, battery
             # 37 % needing 3.6 kW until PV end -> car 4.3 kWh from the grid at 42 ct)
             if must_kw > MUST_MIN_SURPLUS_KW and car_must > 0 and _lift_to_min(inp, dep, need_kwh,
-                                                                                 surplus - target_b):
+                                                                                 surplus - target_b, later_price):
                 car_kw, car_reason = car.min_kw, "pflicht_minimum"  # battery/grid fill the gap
             else:
                 car_kw, car_reason = 0.0, "billig_akku" if cheap_waits else "zu_wenig_ueberschuss"
@@ -929,15 +934,23 @@ def _make_plan(inp: Inputs) -> Plan:
                 dep, devices, budget, block)
 
 
-def _lift_to_min(inp: Inputs, dep: Departure, need_kwh: float, surplus: float) -> bool:
+def _lift_to_min(inp: Inputs, dep: Departure, need_kwh: float, surplus: float,
+                 later_price: float | None = None) -> bool:
     """Raise the car to its minimum current for the departure target, the
     gap coming from the home battery or the grid? Only when the PV carries a
     real share of it right now (`surplus` = what is left after the home
     battery's deadline rate) AND the hours whose surplus alone carries the
     minimum won't bring the target anyway (10.10. live: 09:15, 0.65 kW
     surplus, battery at 12 % -> car at 3.45 kW, 2.8 kW from the battery and
-    the grid at 22.7 ct while the midday was forecast at 3.5+ kW)."""
+    the grid at 22.7 ct while the midday was forecast at 3.5+ kW).
+    Never while the grid block planned before the departure is clearly cheaper
+    than now (20.12. live: 11:00, 38.5 ct, the fixed tariff from midnight
+    30.6 ct) - then only PV that carries the minimum by itself counts."""
     car = inp.car
+    price = inp.price_now if inp.price_now is not None else _price_at(inp, _floor_slot(inp.now))[0]
+    if (price is not None and later_price is not None and price - later_price > MIN_LIFT_PRICE_GAP
+            and surplus < car.min_kw):
+        return False
     share = MIN_LIFT_PV_SHARE_KEEP if car.current_kw >= 0.8 * car.min_kw else MIN_LIFT_PV_SHARE
     if surplus < share * car.min_kw:
         return False
@@ -1022,20 +1035,24 @@ def _devices(inp: Inputs, remaining: float,
 
 
 def cap_car_topup(plan: Plan, cap_kw: float, car_min_kw: float) -> Plan:
-    """Limit the car's top-up (everything above its obligation) to what a
-    more recent window allows. The 30-min average lags behind a falling PV
-    curve and the gap would come from the home battery; on a rising curve
-    the battery takes the extra, so only the downside is capped."""
-    if plan.car_grid or plan.car_reason not in ("rest", "vorrang_rest", "pflicht_und_rest"):
+    """Limit the car to what a more recent window allows. The 30-min average
+    lags behind a falling PV curve and the gap would come from the home
+    battery or the grid; on a rising curve the battery takes the extra, so
+    only the downside is capped. When the recent window alone would not
+    charge at all, the obligation waits too (20.12. live: PV 5.7 -> 1 kW at
+    11:06, the car stayed at the minimum on grid and battery); otherwise only
+    the top-up above the obligation is reduced."""
+    if plan.car_grid or plan.car_kw <= 0:
+        return plan
+    if cap_kw < car_min_kw:
+        budget = {**plan.budget, "auto_rest_kw": 0.0, "auto_begrenzt_auf_kw": round(cap_kw, 2)}
+        return replace(plan, car_kw=0.0, car_reason="zu_wenig_ueberschuss", budget=budget)
+    if plan.car_reason not in ("rest", "vorrang_rest", "pflicht_und_rest"):
         return plan
     must = plan.car_must_kw
     kw = max(must, min(plan.car_kw, cap_kw))
     if kw >= plan.car_kw - 1e-9:
         return plan
-    reason = plan.car_reason
-    if kw < car_min_kw:
-        kw, reason = (car_min_kw, "pflicht_minimum") if must > 0 else (0.0, "zu_wenig_ueberschuss")
-    elif reason == "pflicht_und_rest" and kw - must < 0.05:
-        reason = "pflicht"
+    reason = "pflicht" if plan.car_reason == "pflicht_und_rest" and kw - must < 0.05 else plan.car_reason
     budget = {**plan.budget, "auto_rest_kw": max(0.0, kw - must), "auto_begrenzt_auf_kw": round(cap_kw, 2)}
     return replace(plan, car_kw=kw, car_reason=reason, budget=budget)

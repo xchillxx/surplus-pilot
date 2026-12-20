@@ -68,6 +68,7 @@ from .const import (
     CONF_PV_SENSOR,
     CONF_STALE_MINUTES,
     CONF_TIBBER_HOME,
+    CONF_EPEX_AFTER_PRICE,
     CONF_EPEX_FACTOR,
     CONF_EPEX_OFFSET,
     CONF_EPEX_UNTIL,
@@ -109,6 +110,7 @@ from .sources import (
     async_solar_forecast,
     async_tibber_prices,
     epex_end,
+    fixed_prices,
     is_on,
     number,
     plugged as plugged_state,
@@ -446,10 +448,13 @@ class PilotCoordinator(DataUpdateCoordinator):
         """Exchange prices (Energy-Charts) as the tariff: factor x EPEX +
         offset, optionally only up to and including a last day (e.g. until a
         dynamic contract ends). The first fetch also fills the price archive
-        for the last 30 days, so the cheap threshold has no gap."""
+        for the last 30 days, so the cheap threshold has no gap. A fixed
+        price can follow after the last day; it is known ahead (so waiting for
+        it can win), but never archived and never "cheap"."""
         until = epex_end(self.cfg.get(CONF_EPEX_UNTIL))
+        fixed = fixed_prices(self.cfg.get(CONF_EPEX_AFTER_PRICE), until, now)
         if until is not None and now >= until:
-            self._prices = []
+            self._prices = fixed
             return
         if self._prices_at and (now - self._prices_at).total_seconds() < 1800 and self._prices:
             return
@@ -463,7 +468,7 @@ class PilotCoordinator(DataUpdateCoordinator):
         if rows:
             self.store.archive_prices(rows, now, PRICE_ARCHIVE_DAYS)
             self._epex_seeded = True
-            self._prices = [p for p in rows if p.end > now - timedelta(hours=1)]
+            self._prices = [p for p in rows if p.end > now - timedelta(hours=1)] + fixed
         elif not self._prices:
             self._prices_at = now - timedelta(seconds=1700)  # retry in ~2 min
 

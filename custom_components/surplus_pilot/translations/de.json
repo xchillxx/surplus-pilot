@@ -21,7 +21,8 @@
           "epex_zone": "Börsen-Gebotszone",
           "epex_factor": "Faktor auf den Börsenpreis",
           "epex_offset": "Aufschlag auf den Börsenpreis",
-          "epex_until": "Börsenpreise bis einschließlich (optional)"
+          "epex_until": "Börsenpreise bis einschließlich (optional)",
+          "epex_after_price": "Festpreis danach (optional)"
         },
         "data_description": {
           "pv_sensor": "Aktuelle PV-Erzeugung (W oder kW).",
@@ -38,7 +39,8 @@
           "epex_zone": "Day-Ahead-Preise von Energy-Charts (z. B. DE-LU, AT, NL, BE, FR).",
           "epex_factor": "Preis = Faktor × Börsenpreis €/kWh + Aufschlag (z. B. 1,19 für 19 % MwSt.).",
           "epex_offset": "Netzentgelt, Umlagen und Marge in €/kWh (brutto).",
-          "epex_until": "Letzter Tag mit Börsenpreisen, z. B. Ende eines dynamischen Vertrags. Leer = immer."
+          "epex_until": "Letzter Tag mit Börsenpreisen, z. B. Ende eines dynamischen Vertrags. Leer = immer.",
+          "epex_after_price": "Fester Preis in €/kWh (brutto) ab dem Tag nach dem letzten Börsentag, rund um die Uhr gleich. Gilt nie als „billig“."
         }
       }
     },
@@ -78,7 +80,8 @@
           "epex_zone": "Börsen-Gebotszone",
           "epex_factor": "Faktor auf den Börsenpreis",
           "epex_offset": "Aufschlag auf den Börsenpreis",
-          "epex_until": "Börsenpreise bis einschließlich (optional)"
+          "epex_until": "Börsenpreise bis einschließlich (optional)",
+          "epex_after_price": "Festpreis danach (optional)"
         },
         "data_description": {
           "pv_sensor": "Aktuelle PV-Erzeugung (W oder kW).",
@@ -95,7 +98,8 @@
           "epex_zone": "Day-Ahead-Preise von Energy-Charts (z. B. DE-LU, AT, NL, BE, FR).",
           "epex_factor": "Preis = Faktor × Börsenpreis €/kWh + Aufschlag (z. B. 1,19 für 19 % MwSt.).",
           "epex_offset": "Netzentgelt, Umlagen und Marge in €/kWh (brutto).",
-          "epex_until": "Letzter Tag mit Börsenpreisen, z. B. Ende eines dynamischen Vertrags. Leer = immer."
+          "epex_until": "Letzter Tag mit Börsenpreisen, z. B. Ende eines dynamischen Vertrags. Leer = immer.",
+          "epex_after_price": "Fester Preis in €/kWh (brutto) ab dem Tag nach dem letzten Börsentag, rund um die Uhr gleich. Gilt nie als „billig“."
         }
       },
       "car": {

@@ -176,9 +176,11 @@ def test_topup_capped_by_recent_window_on_falling_pv():
     assert capped.car_kw >= capped.car_must_kw
     # rising PV: the recent window is higher -> nothing changes
     assert P.cap_car_topup(recent, avg.car_kw, car.min_kw) is recent
-    # never below the obligation; grid charging untouched
+    # no PV in the recent window: the obligation waits too (20.12.); grid charging untouched
     low = P.cap_car_topup(avg, 0.0, car.min_kw)
-    assert low.car_kw == max(avg.car_must_kw, car.min_kw)
+    assert low.car_kw == 0.0 and low.car_reason == "zu_wenig_ueberschuss"
+    # the recent window still carries the minimum: never below the obligation
+    assert P.cap_car_topup(avg, car.min_kw, car.min_kw).car_kw == max(avg.car_must_kw, car.min_kw)
 
 
 def test_device_does_not_start_for_a_short_run():
@@ -599,3 +601,63 @@ def test_departure_grid_block_also_runs_with_pv_surplus():
     plan = P.make_plan(inp)
     assert plan.uncovered_kwh > 5
     assert plan.car_grid and plan.car_reason == "netz_pflicht" and plan.car_kw == 11.04
+
+
+def _dec20(now, pv_kw, base_kw=1.5, current_kw=0.0, price_now=0.385, threshold=0.3256):
+    """20.12.2026 live: night shift Mon 21.12. 16:30 (target 50 %), car at
+    23 %, exchange prices ~38.5 ct until midnight, then a fixed tariff."""
+    day0 = now.replace(hour=0, minute=0)
+    midnight = day0 + timedelta(days=1)
+    prices = [P.PriceSlot(day0 + timedelta(hours=h), day0 + timedelta(hours=h + 1), price_now) for h in range(24)]
+    prices += [P.PriceSlot(midnight + timedelta(days=d), midnight + timedelta(days=d + 1), 0.3056, fixed=True)
+               for d in range(5)]
+    fc = [P.ForecastHour(end=day0 + timedelta(hours=h), kwh=1.3 if 11 <= h % 24 <= 15 else 0.0) for h in range(48)]
+    dep = P.Departure(start=midnight.replace(hour=16, minute=30), target_soc=50.0, name="Nachtschicht",
+                      returns=midnight + timedelta(hours=30))
+    car = P.CarInput(present=True, soc=23.0, limit_soc=80.0, capacity_kwh=72.89, efficiency=0.9, min_kw=3.45,
+                     max_kw=11.04, current_kw=current_kw)
+    return base_inputs(now, pv_kw=pv_kw, base_kw=base_kw, battery_soc=100.0, battery_capacity_kwh=13.8,
+                       car=car, departures=[dep], forecast=fc, prices=prices, price_now=price_now,
+                       cheap_threshold=threshold, cheap_target_soc=80.0, battery_feeds_car=False,
+                       solar_start_today=now.replace(hour=9, minute=40), sunset=now.replace(hour=16, minute=30),
+                       pv_end=now.replace(hour=15, minute=30))
+
+
+def test_no_lift_while_the_fixed_price_before_the_departure_is_cheaper():
+    now = datetime(2026, 12, 20, 11, 15, tzinfo=TZ)
+    # 2.4 kW surplus, 38.5 ct now, 30.6 ct from midnight -> wait
+    plan = P.make_plan(_dec20(now, pv_kw=3.9, current_kw=3.45))
+    assert plan.car_kw == 0.0 and plan.car_reason == "zu_wenig_ueberschuss"
+    # no cheaper price later: lifted as before
+    assert P.make_plan(_dec20(now, pv_kw=3.9, current_kw=3.45, price_now=0.3056, threshold=0.28)).car_reason == "pflicht_minimum"
+    # PV that carries the car by itself still charges
+    plan = P.make_plan(_dec20(now, pv_kw=5.7))
+    assert plan.car_kw >= 3.45 and not plan.car_grid
+
+
+def test_clouds_stop_the_minimum_lift_with_the_recent_window():
+    """20.12. live 11:15: PV 5.7 -> 1 kW at 11:06, the 30-min average kept
+    the car at the minimum on grid and battery."""
+    now = datetime(2026, 12, 20, 11, 15, tzinfo=TZ)
+    avg = P.make_plan(_dec20(now, pv_kw=3.9, current_kw=3.45, price_now=0.3056, threshold=0.28))
+    recent = P.make_plan(_dec20(now, pv_kw=1.6, base_kw=3.0, current_kw=3.45, price_now=0.3056, threshold=0.28))
+    assert avg.car_reason == "pflicht_minimum" and recent.car_kw == 0.0
+    capped = P.cap_car_topup(avg, recent.car_kw, 3.45)
+    assert capped.car_kw == 0.0 and capped.car_reason == "zu_wenig_ueberschuss"
+
+
+def test_fixed_price_is_never_cheap_but_carries_the_departure():
+    # 30.6 ct is below the threshold of 32.6 ct left over from the exchange prices
+    night = datetime(2026, 12, 21, 1, 0, tzinfo=TZ)
+    inp = _dec20(night - timedelta(days=1), pv_kw=0.0)
+    inp.now, inp.price_now = night, 0.3056
+    plan = P.make_plan(inp)
+    assert not plan.car_grid
+    kinds = {w.kind: w for w in P.charge_windows(inp)}
+    assert kinds["billig"].start is None
+    # the departure target still gets its grid block, published and in time
+    w = kinds["abfahrt"]
+    assert w.price == 0.3056 and not w.estimated
+    assert night < w.start and w.end <= datetime(2026, 12, 21, 16, 30, tzinfo=TZ)
+    inp.now = w.start
+    assert P.make_plan(inp).car_grid and P.make_plan(inp).car_reason == "netz_pflicht"

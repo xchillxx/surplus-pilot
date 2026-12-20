@@ -206,6 +206,23 @@ def epex_end(until) -> datetime | None:
     return dt_util.as_local(datetime.combine(d + timedelta(days=1), time(0), dt_util.get_default_time_zone()))
 
 
+FIXED_PRICE_DAYS = 14
+
+
+def fixed_prices(price, since: datetime | None, now: datetime) -> list[PriceSlot]:
+    """Fixed tariff from `since` on as one slot per day, far enough ahead for
+    every planned departure. Empty without a price or a start."""
+    if price in (None, "") or since is None:
+        return []
+    day = max(dt_util.as_local(since), dt_util.start_of_local_day(now))
+    out = []
+    while day < now + timedelta(days=FIXED_PRICE_DAYS):
+        nxt = dt_util.start_of_local_day(day.date() + timedelta(days=1))
+        out.append(PriceSlot(day, nxt, float(price), fixed=True))
+        day = nxt
+    return out
+
+
 _LIST_KEYS = ("raw_today", "raw_tomorrow", "data", "prices", "forecast", "today", "tomorrow")
 _START_KEYS = ("start", "start_time", "startsAt", "from", "time")
 _END_KEYS = ("end", "end_time", "till", "to")

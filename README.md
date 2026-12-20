@@ -28,7 +28,9 @@ and splits the surplus in this order:
    lifted to the minimum (gap from battery/grid) if the PV carries at least
    half of it — counting only what is left after the home battery's rate to
    be full by the PV end (point 2) — *and* the forecast hours that carry the minimum on their own
-   won't bring the target — otherwise it waits for those hours.
+   won't bring the target — otherwise it waits for those hours. While the grid
+   block planned before the departure is more than 2 ct/kWh cheaper than now,
+   the car isn't lifted at all.
 2. **Home battery** — enough to be full by the end of the PV day. If the car
    leaves before that, the forecast PV *after* the departure is counted in:
    the battery can fill on its own once the car is gone.
@@ -99,9 +101,9 @@ window end; the status line about the home battery uses the very same
 calculation, and the `akku_reichweite` attribute shows every assumption.
 
 **Timing**
-- The car is re-planned every 15 minutes on a 30-minute average. Its top-up
-  above the obligation must also fit the median of the last 15 minutes, so a
-  falling afternoon curve isn't bridged by the home battery.
+- The car is re-planned every 15 minutes on a 30-minute average. It must also
+  fit the median of the last 15 minutes, so clouds or a falling afternoon curve
+  aren't bridged by the home battery or the grid.
 - Plugging in, a changed departure or a wallbox mode change trigger a new car
   decision right away — a car that starts charging by itself after plug-in is
   stopped within seconds.
@@ -152,7 +154,7 @@ Only Home Assistant. Everything else is chosen from your own entities:
   [Energy-Charts](https://api.energy-charts.info) (no account, no key; your
   tariff as `factor × exchange price + surcharge`, e.g. 1.19 × EPEX + grid
   fees, optionally only up to a last day — handy when a dynamic contract
-  ends), or any price sensor with a forecast attribute
+  ends — and a fixed price that follows it), or any price sensor with a forecast attribute
   (Nordpool `raw_today`/`raw_tomorrow`, EPEX Spot `data`, …). Optionally a
   current-price sensor whose statistics seed the price history on day one
 

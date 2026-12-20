@@ -21,7 +21,8 @@
           "epex_zone": "Exchange bidding zone",
           "epex_factor": "Exchange price factor",
           "epex_offset": "Exchange price surcharge",
-          "epex_until": "Exchange prices until (optional)"
+          "epex_until": "Exchange prices until (optional)",
+          "epex_after_price": "Fixed price afterwards (optional)"
         },
         "data_description": {
           "pv_sensor": "Current PV production (W or kW).",
@@ -38,7 +39,8 @@
           "epex_zone": "Day-ahead prices from Energy-Charts (e.g. DE-LU, AT, NL, BE, FR).",
           "epex_factor": "Price = factor × exchange €/kWh + surcharge (e.g. 1.19 for 19 % VAT).",
           "epex_offset": "Grid fees, levies and margin in €/kWh (gross).",
-          "epex_until": "Last day with exchange prices, e.g. when a dynamic contract ends. Empty = always."
+          "epex_until": "Last day with exchange prices, e.g. when a dynamic contract ends. Empty = always.",
+          "epex_after_price": "Fixed price in €/kWh (gross) from the day after the last exchange day, the same around the clock. Never counts as \"cheap\"."
         }
       }
     },
@@ -78,7 +80,8 @@
           "epex_zone": "Exchange bidding zone",
           "epex_factor": "Exchange price factor",
           "epex_offset": "Exchange price surcharge",
-          "epex_until": "Exchange prices until (optional)"
+          "epex_until": "Exchange prices until (optional)",
+          "epex_after_price": "Fixed price afterwards (optional)"
         },
         "data_description": {
           "pv_sensor": "Current PV production (W or kW).",
@@ -95,7 +98,8 @@
           "epex_zone": "Day-ahead prices from Energy-Charts (e.g. DE-LU, AT, NL, BE, FR).",
           "epex_factor": "Price = factor × exchange €/kWh + surcharge (e.g. 1.19 for 19 % VAT).",
           "epex_offset": "Grid fees, levies and margin in €/kWh (gross).",
-          "epex_until": "Last day with exchange prices, e.g. when a dynamic contract ends. Empty = always."
+          "epex_until": "Last day with exchange prices, e.g. when a dynamic contract ends. Empty = always.",
+          "epex_after_price": "Fixed price in €/kWh (gross) from the day after the last exchange day, the same around the clock. Never counts as \"cheap\"."
         }
       },
       "car": {

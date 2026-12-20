@@ -87,3 +87,32 @@ async def test_pilot_plans_with_exchange_prices_until_the_last_day(hass: HomeAss
     assert co.status.get("daten_ok") is not False                  # the cycle really ran
     assert co._prices == [] and aioclient_mock.call_count == calls
     assert co._price_stats["now"] is None
+
+
+async def test_fixed_price_after_the_last_exchange_day(hass: HomeAssistant, freezer, aioclient_mock):
+    """Octopus from 21.12.: 30.56 ct around the clock, known ahead, not in
+    the archive of the cheap threshold."""
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to("2026-12-20T10:07:00+01:00")
+    t0 = int(dt_util.parse_datetime("2026-11-20T00:00:00+01:00").timestamp())
+    aioclient_mock.get(EPEX_URL, json=_rows(t0, 32 * 96, lambda i: 100.0))
+    set_world(hass, pv=0.5, load=0.6, soc=50)
+    for e in ("switch.car_charge", "switch.miner", "switch.pump", "climate.pool"):
+        hass.states.async_set(e, "off")
+    data = dict(DATA, price_source="epex", epex_zone="DE-LU", epex_factor=1.19, epex_offset=0.17163,
+                epex_until="2026-12-20", epex_after_price=0.3056)
+    entry = MockConfigEntry(domain=DOMAIN, data=data)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    co = hass.data[DOMAIN][entry.entry_id]
+    fixed = [p for p in co._prices if p.fixed]
+    assert fixed[0].start == epex_end("2026-12-20") and {p.price for p in fixed} == {0.3056}
+    assert all(p.start < fixed[0].start for p in co._prices if not p.fixed)
+    assert not any(k >= "2026-12-21" for k in co.store.data["price_archive"])
+
+    freezer.move_to("2026-12-21T00:01:00+01:00")
+    set_world(hass, pv=0.0, load=0.8, soc=52)
+    await co.async_refresh()
+    assert co._price_stats["now"] == 0.3056 and all(p.fixed for p in co._prices)
+    assert not any(k >= "2026-12-21" for k in co.store.data["price_archive"])
