@@ -41,6 +41,9 @@ def set_world(hass, pv, load, soc, car_soc=50, plugged="on", car_kw=0.0, export=
 
 
 async def test_setup_and_decisions(hass: HomeAssistant, freezer):
+    # fixed midday: set_world puts the sunset 5 h ahead, so a run started late
+    # in the evening had its PV end on the next day and nothing started
+    freezer.move_to(dt_util.now().replace(month=7, day=1, hour=12, minute=0, second=0, microsecond=0))
     hass.config.language = "de"
     set_world(hass, pv=9.0, load=0.6, soc=96, car_soc=50, export=2.0)
     hass.states.async_set("switch.car_charge", "off")
