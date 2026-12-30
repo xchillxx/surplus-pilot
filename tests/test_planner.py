@@ -32,6 +32,17 @@ def test_night_battery_path():
     assert not plan.devices["miner"].on and plan.devices["miner"].reason == "akku_reicht_nicht"
 
 
+def test_night_without_battery_reading_still_plans():
+    # 30.12. live: after a restart the SoC sensor was not back yet, the
+    # battery outlook was None and the whole plan failed on its .empty_at
+    now = datetime(2026, 12, 30, 5, 20, tzinfo=TZ)
+    for on in (False, True):
+        plan = P.make_plan(base_inputs(now, battery_soc=None, devices=[miner(on=on)]))
+        dec = plan.devices["miner"]
+        assert not dec.on and dec.reason == "akku_reicht_nicht" and dec.battery_empty is None
+        assert plan.battery is None
+
+
 def test_departure_obligation_from_grid_late_and_cheap():
     now = datetime(2026, 10, 6, 1, 0, tzinfo=TZ)
     dep = P.Departure(start=now.replace(hour=4, minute=30), target_soc=50.0, name="Frühschicht")

@@ -1029,7 +1029,10 @@ def _devices(inp: Inputs, remaining: float,
             reason = "kein_ueberschuss"
         else:
             reason = "akku_reicht_nicht"
-        empty = battery_outlook(inp, planned, d).empty_at if reason == "akku_reicht_nicht" else None
+        # without a battery reading there is no outlook (30.12. live: the
+        # SoC sensor was not back yet after a restart and the whole plan failed)
+        outlook = battery_outlook(inp, planned, d) if reason == "akku_reicht_nicht" else None
+        empty = outlook.empty_at if outlook is not None else None
         out[d.id] = DeviceDecision(False, reason, battery_empty=empty)
     return out
 
