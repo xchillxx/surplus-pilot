@@ -11,6 +11,10 @@ Lessons carried over from Smart Car Charger:
   * an optional daily command budget for paid vehicle APIs;
   * a charge the car starts by itself right after plug-in is stopped once
     when the decision is 0 A (unregulated wallboxes do that);
+  * when the decision right after plug-in is to charge, the start command
+    waits a moment for that self-start: the sensors lag the plug by a second
+    and a car that already charges rejects the command (31.12.2026 live:
+    "Command was unsuccessful: is_charging", a warning and a wasted command);
   * while charging, the reported current (and the measured power) is checked
     against the target and the current re-sent: a car can drop a current set
     right with its start (19.11.2026 live: 6 A set, 16 A / 11 kW drawn).
@@ -30,6 +34,7 @@ from .const import (
     CAR_AMPS_SETTLE_S,
     CAR_AUTOSTART_GUARD_S,
     CAR_RETRY_DELAYS_MIN,
+    CAR_SELFSTART_WAIT_S,
     CAR_STOP_AFTER_LOW_WINDOWS,
     CONF_CAR_CHARGE_SWITCH,
     CONF_CAR_CURRENT_ENTITY,
@@ -165,6 +170,11 @@ class CarController:
                     self.action = "bleibt_aus"
             else:
                 started = False
+                if not on and d.forced and (now - d.time).total_seconds() < CAR_SELFSTART_WAIT_S:
+                    # just plugged in (or the wallbox mode changed): the next
+                    # cycle sees whether the car started by itself
+                    self.action = "wartet_auf_selbststart"
+                    return
                 if not on:
                     await self.hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
                     self._count_command()

@@ -111,7 +111,9 @@ calculation, and the `akku_reichweite` attribute shows every assumption.
   aren't bridged by the home battery or the grid.
 - Plugging in, a changed departure or a wallbox mode change trigger a new car
   decision right away — a car that starts charging by itself after plug-in is
-  stopped within seconds.
+  stopped within seconds. When the decision is to charge, the start command
+  waits 30 s for that self-start, so a car that is already charging isn't
+  sent a command it rejects.
 - Grid charging ends within the minute once the rest is covered, not at the
   next quarter hour (at 11 kW a quarter hour is 2.75 kWh). Between the car's
   SoC reports (often only every ~10 min, in whole percent) the SoC is

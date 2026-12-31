@@ -119,3 +119,38 @@ async def test_not_charging_or_daily_budget_used_up_sends_nothing(hass: HomeAssi
     await car.async_guard_amps(now + timedelta(seconds=120), False, 0.0, 2)
     await car.async_guard_amps(now + timedelta(seconds=150), True, 11.0, 40)
     assert calls == []
+
+
+def _grid_plan():
+    return Plan(battery_target_kw=0.0, battery_mode="frist", car_kw=11.04, car_must_kw=11.04, car_grid=True,
+                car_reason="netz_pflicht", car_first=False, need_kwh=31.0, uncovered_kwh=31.0,
+                next_departure=None, devices={}, budget={})
+
+
+async def test_no_start_command_right_after_plug_in_when_the_car_starts_itself(hass: HomeAssistant):
+    """31.12.2026 live 12:40:33: decision "charge" one second after plug-in,
+    switch and charging sensor still off -> start command sent to a car that
+    was already charging, rejected with "is_charging"."""
+    car, calls, log, counter = _setup(hass)
+    now = dt_util.now()
+    car.decide(now, _grid_plan(), charging=False, forced=True)
+    await car.async_apply(now, True, False, True, 0)
+    await hass.async_block_till_done()
+    assert calls == [] and car.action == "wartet_auf_selbststart" and not car.applied
+    # the car reports charging a few seconds later: only the current is set
+    await car.async_apply(now + timedelta(seconds=10), True, True, True, 0)
+    await hass.async_block_till_done()
+    assert calls == [("number", "set_value", {"entity_id": "number.car_amps", "value": 16})]
+    assert car.applied and car.action == "ampere_16" and len(counter) == 1
+
+
+async def test_start_command_after_the_wait_when_the_car_does_not_start_itself(hass: HomeAssistant):
+    car, calls, log, _ = _setup(hass)
+    now = dt_util.now()
+    car.decide(now, _grid_plan(), charging=False, forced=True)
+    await car.async_apply(now + timedelta(seconds=10), True, False, True, 0)
+    assert calls == []
+    await car.async_apply(now + timedelta(seconds=60), True, False, True, 0)
+    await hass.async_block_till_done()
+    assert [c[:2] for c in calls] == [("switch", "turn_on"), ("number", "set_value")]
+    assert car.applied and car.action == "ampere_16_gestartet"
