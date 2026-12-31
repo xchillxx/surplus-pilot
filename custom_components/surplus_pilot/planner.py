@@ -22,7 +22,9 @@ Priority order (validated on 30 days of recorded data, see README):
 If the forecast PV before a departure can't cover the obligation, the car
 charges from the grid in the cheapest slots of a short window right before
 the departure (as late as possible, so a sunnier-than-forecast day still
-wins).
+wins). When no PV for the car is to be expected before the departure, there
+is nothing to wait for: equally cheap slots then go to the earliest block,
+so a car that is plugged in simply keeps charging.
 """
 from __future__ import annotations
 
@@ -51,6 +53,7 @@ MIN_LIFT_PRICE_GAP = 0.02      # no lift while the grid block before the departu
 CHEAP_BATTERY_MARGIN = 3.0     # cheap grid top-up only with the home battery at most this far above its min SoC
 CHEAP_PV_SOC_HYSTERESIS = 5.0  # a running cheap block with PV stops this far below the battery floor
 GRID_BLOCK_TOLERANCE = 0.005   # a running grid block continues while the price is within 0.5 ct of the block's mean
+PV_HOPE = 1.5                  # waiting with the grid block is a bet on a sunnier day: forecast taken this generously
 FEED_CAR_MIN_KW = 1.0          # battery-feeds-car detection: car must draw at least this ...
 FEED_DEFICIT_KW = 0.5          # ... with at least this much missing beyond the PV ...
 FEED_SOC_MARGIN = 5.0          # ... and the battery this far above its min SoC (it could discharge)
@@ -178,6 +181,7 @@ class Plan:
     budget: dict
     car_block: tuple[datetime, datetime] | None = None   # planned grid block (now or later)
     battery: BatteryOutlook | None = None   # with all devices the plan switches on
+    car_no_pv_wait: bool = False   # grid block not held back: no PV for the car expected before the departure
 
 
 # ---------------------------------------------------------------- helpers
@@ -225,6 +229,36 @@ def car_pv_alone_kwh(inp: Inputs, end: datetime) -> float:
         if kw >= car.min_kw:
             total += min(kw, car.max_kw) * (hi - lo).total_seconds() / 3600.0
     return total
+
+
+def pv_may_help_car(inp: Inputs, end: datetime) -> bool:
+    """Is there PV before `end` worth waiting for with the car's grid block?
+    An hour counts when the forecast - taken generously (x PV_HOPE, waiting
+    is a bet on a sunnier day than forecast) - leaves after the base load at
+    least the share of the minimum current that lets the car start on PV
+    (31.12.2026 live: 12:15, forecast 1.5 kW at best, house 1.1+ kW, car to
+    be plugged in for 04:30 - the block was planned for 01:30, a self-started
+    charge would have been stopped). The lower of the current and the usual
+    night load is the base: the claim "nothing to wait for" must hold on a
+    quiet day too. Without a forecast that reaches `end` the answer is yes."""
+    car = inp.car
+    if car is None or not inp.forecast:
+        return True
+    need = MIN_LIFT_PV_SHARE * car.min_kw
+    base = min(inp.base_kw, inp.night_base_kw) if inp.night_base_kw > 0 else inp.base_kw
+    if inp.pv_kw - inp.base_kw >= need:
+        return True   # it is there right now, whatever the forecast says
+    tz = inp.now.tzinfo
+    last = max(r.end for r in inp.forecast)
+    last_day = (last.astimezone(tz) if tz is not None and last.tzinfo is not None else last).date()
+    # forecast rows exist per day: beyond the last day nothing is known, unless
+    # the PV day after it has not even started by `end`
+    if last_day < end.date() and not (last_day >= inp.now.date() and end <= inp.solar_start):
+        return True
+    for r in inp.forecast:
+        if r.end > inp.now and r.end - timedelta(hours=1) < end and r.kwh * PV_HOPE - base - 0.3 >= need:
+            return True
+    return False
 
 
 def battery_feed_evidence(car_kw: float, pv_kw: float, load_kw: float, battery_kw: float | None,
@@ -572,13 +606,15 @@ def _in_block(inp: Inputs, block: tuple[datetime, int, float] | None) -> bool:
     return inp.grid_running and price is not None and price <= mean + GRID_BLOCK_TOLERANCE
 
 
-def _grid_slot_now(inp: Inputs, dep: Departure, uncovered_kwh: float,
-                   max_kw: float) -> tuple[bool, tuple[datetime, int, float | None] | None]:
+def _grid_slot_now(inp: Inputs, dep: Departure, uncovered_kwh: float, max_kw: float,
+                   prefer_late: bool = True) -> tuple[bool, tuple[datetime, int, float | None] | None]:
     """Grid fallback for a departure target the PV forecast can't reach:
     charge in the cheapest block of consecutive 15-min slots between now and
     the departure (unpublished prices estimated per hour of day — so a cheap
     midday today can win over a night whose prices aren't out yet). Ties go
-    to the later block (a sunnier hour than forecast may still help). Once
+    to the later block (a sunnier hour than forecast may still help) - or,
+    with `prefer_late` off because no PV is to be expected, to the earliest
+    one: no point stopping a car to charge it later at the same price. Once
     there is just enough time left, charge regardless of price."""
     need_slots = max(1, math.ceil(uncovered_kwh / max(max_kw, 0.1) / 0.25))
     now_slot = _floor_slot(inp.now)
@@ -592,8 +628,9 @@ def _grid_slot_now(inp: Inputs, dep: Departure, uncovered_kwh: float,
         return True, (now_slot, len(slots), None)
     if not any(x[1] is not None for x in slots):
         return False, None  # no price idea at all: wait for the safety start above
-    # one block, equally cheap -> the later one (a sunnier hour may still help)
-    block = _best_block(slots, need_slots, prefer_late=True)
+    # one block, equally cheap -> the later one (a sunnier hour may still help),
+    # the earliest one when there is no PV to wait for
+    block = _best_block(slots, need_slots, prefer_late=prefer_late)
     return _in_block(inp, block), block
 
 
@@ -809,7 +846,7 @@ def charge_windows(inp: Inputs) -> list[ChargeWindow]:
         uncovered = max(0.0, need - pv_before)
         if uncovered > 0:
             need_slots = max(1, math.ceil(uncovered / max(car.max_kw, 0.1) / 0.25))
-            running, blk = _grid_slot_now(inp, dep, uncovered, car.max_kw)
+            running, blk = _grid_slot_now(inp, dep, uncovered, car.max_kw, pv_may_help_car(inp, dep.start))
             if blk is not None:
                 out.append(window("abfahrt", dep.target_soc, uncovered, blk, running, need_slots))
             else:
@@ -852,6 +889,7 @@ def _make_plan(inp: Inputs) -> Plan:
     must_kw, need_kwh, uncovered, grid = 0.0, 0.0, 0.0, False
     block: tuple[datetime, datetime] | None = None
     later_price: float | None = None   # mean price of the grid block planned for the departure
+    no_pv_wait = False
     car_reason = "kein_auto"
     car_ok = car is not None and car.present and (car.soc is None or car.soc < car.limit_soc)
     if car is not None and not car.present:
@@ -869,7 +907,8 @@ def _make_plan(inp: Inputs) -> Plan:
         # the cheapest block may be now (11.10. live: 13:15, 4.4 kW surplus, 16 kWh
         # missing for 16:30 - the car ran on PV only and would have missed the target)
         if uncovered > 0 and inp.allow_grid_for_car:
-            grid, blk = _grid_slot_now(inp, dep, uncovered, car.max_kw)
+            no_pv_wait = not pv_may_help_car(inp, dep.start)
+            grid, blk = _grid_slot_now(inp, dep, uncovered, car.max_kw, not no_pv_wait)
             block = _span(blk)
             later_price = blk[2] if blk is not None else None
 
@@ -891,7 +930,7 @@ def _make_plan(inp: Inputs) -> Plan:
         devices = _devices(inp, avail, block)
         budget.update(auto_pflicht_kw=car_kw, geraete_kw=_used(inp, devices), auto_rest_kw=0.0)
         return Plan(target_b, b_mode, car_kw, car_kw, True, grid_reason, False, need_kwh, uncovered,
-                    dep, devices, budget, block)
+                    dep, devices, budget, block, car_no_pv_wait=no_pv_wait and grid_reason == "netz_pflicht")
 
     car_must = min(must_kw, max(surplus, 0.0)) if car_ok else 0.0
     avail = surplus - car_must - target_b

@@ -60,6 +60,11 @@ at ~13:00) are estimated from the median of the same hour over the last 8
 days — so a cheap midday today can win over a night that is usually dearer.
 Among equally cheap slots the later ones are taken (a sunnier hour may still
 help), and once there is just enough time left it charges regardless.
+When there is no PV to wait for — no hour before the departure in which even
+1.5 × the forecast leaves half the car's minimum current after the base
+load — the earliest of the equally cheap blocks is taken instead: on a fixed
+tariff a car plugged in on a dark day simply keeps charging instead of being
+stopped and started again at night for the same price.
 
 **Cheap charging (optional):** while the price is below the cheap threshold
 (default: the cheapest 10 % of the last 8 days, but never above the same

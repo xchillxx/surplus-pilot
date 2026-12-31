@@ -1000,6 +1000,8 @@ class PilotCoordinator(DataUpdateCoordinator):
                             f"(bis {self.store.data['cheap_target']:.0f} %)")
                 elif cp.car_grid:
                     txt += " — lädt aus dem Netz: günstigster Zeitraum bis zur Abfahrt"
+                    if cp.car_no_pv_wait:
+                        txt += ", gleich jetzt (bis dahin ist keine PV fürs Auto zu erwarten)"
                 if not cp.car_grid and getattr(self, "_cheap_pv_waits", False):
                     txt += (f" — Strom billig, aber mit PV erst ab Hausakku "
                             f"{float(self.store.data['cheap_pv_battery_soc']):.0f} % "

@@ -116,8 +116,10 @@ def _dark_day_inputs(now, night_estimate, price_now=0.20, threshold=None, cheap_
 
 def test_day_before_early_shift_charges_at_cheap_midday():
     early = datetime(2026, 11, 3, 11, 0, tzinfo=TZ)
-    # 16 kWh need 1.5 h: of the equally cheap 11-14 h slots the LATEST ones are taken
-    assert not P.make_plan(_dark_day_inputs(early, night_estimate=0.28)).car_grid
+    # 16 kWh need 1.5 h: on a dark day there is no PV to wait for, so of the
+    # equally cheap 11-14 h slots the first ones are taken (until v3.3.1 the latest)
+    plan = P.make_plan(_dark_day_inputs(early, night_estimate=0.28))
+    assert plan.car_grid and plan.car_no_pv_wait and plan.car_block[0] == early
     now = datetime(2026, 11, 3, 12, 45, tzinfo=TZ)
     plan = P.make_plan(_dark_day_inputs(now, night_estimate=0.28))   # night usually dearer -> now
     assert plan.car_grid and plan.car_reason == "netz_pflicht"
@@ -622,7 +624,9 @@ def _dec20(now, pv_kw, base_kw=1.5, current_kw=0.0, price_now=0.385, threshold=0
     prices = [P.PriceSlot(day0 + timedelta(hours=h), day0 + timedelta(hours=h + 1), price_now) for h in range(24)]
     prices += [P.PriceSlot(midnight + timedelta(days=d), midnight + timedelta(days=d + 1), 0.3056, fixed=True)
                for d in range(5)]
-    fc = [P.ForecastHour(end=day0 + timedelta(hours=h), kwh=1.3 if 11 <= h % 24 <= 15 else 0.0) for h in range(48)]
+    # a forecast that covers nothing by itself (x0.7 below the house load), but a
+    # sunnier day than that would let the car start on PV: the grid block waits
+    fc = [P.ForecastHour(end=day0 + timedelta(hours=h), kwh=2.2 if 11 <= h % 24 <= 15 else 0.0) for h in range(48)]
     dep = P.Departure(start=midnight.replace(hour=16, minute=30), target_soc=50.0, name="Nachtschicht",
                       returns=midnight + timedelta(hours=30))
     car = P.CarInput(present=True, soc=23.0, limit_soc=80.0, capacity_kwh=72.89, efficiency=0.9, min_kw=3.45,
@@ -662,6 +666,9 @@ def test_fixed_price_is_never_cheap_but_carries_the_departure():
     night = datetime(2026, 12, 21, 1, 0, tzinfo=TZ)
     inp = _dec20(night - timedelta(days=1), pv_kw=0.0)
     inp.now, inp.price_now = night, 0.3056
+    # same price until the departure, but PV may still come: the latest block
+    # (20.12.: in case the PV brings more than forecast)
+    assert P.pv_may_help_car(inp, inp.departures[0].start)
     plan = P.make_plan(inp)
     assert not plan.car_grid
     kinds = {w.kind: w for w in P.charge_windows(inp)}
@@ -672,3 +679,76 @@ def test_fixed_price_is_never_cheap_but_carries_the_departure():
     assert night < w.start and w.end <= datetime(2026, 12, 21, 16, 30, tzinfo=TZ)
     inp.now = w.start
     assert P.make_plan(inp).car_grid and P.make_plan(inp).car_reason == "netz_pflicht"
+
+
+def _dec31(now, present=True, **kw):
+    """31.12.2026 live: day shift Fri 01.01. 04:30 (target 60 %), car at 21 %
+    about to be plugged in, fixed tariff 30.56 ct, real Forecast.Solar rows
+    (hour ending -> kWh), house 3.15 kW at noon, usual night load 1.11 kW."""
+    day0 = now.replace(hour=0, minute=0)
+    rows = {9: 0.68, 10: 1.1, 11: 1.44, 12: 1.58, 13: 1.53, 14: 1.27, 15: 0.8, 16: 0.17,
+            33: 0.66, 34: 1.02, 35: 1.25, 36: 1.33, 37: 1.25, 38: 0.98, 39: 0.61, 40: 0.14}
+    fc = [P.ForecastHour(end=day0 + timedelta(hours=h), kwh=v) for h, v in rows.items()]
+    prices = [P.PriceSlot(day0 + timedelta(days=d), day0 + timedelta(days=d + 1), 0.3056, fixed=True)
+              for d in range(5)]
+    dep = P.Departure(start=day0 + timedelta(days=1, hours=4, minutes=30), target_soc=60.0, name="Tagschicht",
+                      returns=day0 + timedelta(days=1, hours=18, minutes=30))
+    car = P.CarInput(present=present, soc=21.0, limit_soc=80.0, capacity_kwh=72.89, efficiency=0.9, min_kw=3.45,
+                     max_kw=11.04)
+    d = dict(pv_kw=0.45, base_kw=3.15, battery_soc=10.0, battery_capacity_kwh=13.8, night_base_kw=1.108,
+             car=car, departures=[dep], forecast=fc, prices=prices, price_now=0.3056, battery_feeds_car=False,
+             solar_start=day0 + timedelta(days=1, hours=9, minutes=46),
+             solar_start_today=now.replace(hour=9, minute=46), sunset=now.replace(hour=16, minute=37),
+             pv_end=now.replace(hour=15, minute=37))
+    d.update(kw)
+    return base_inputs(now, **d)
+
+
+def test_grid_block_starts_now_when_no_pv_is_left_before_the_departure():
+    """31.12. live 12:15: nothing to expect from the PV any more, same price
+    all day - the block was planned for 01:30-04:30 and a charge the car
+    starts on plug-in would have been stopped. Now it just charges."""
+    now = datetime(2026, 12, 31, 12, 15, tzinfo=TZ)
+    inp = _dec31(now)
+    assert not P.pv_may_help_car(inp, inp.departures[0].start)
+    plan = P.make_plan(inp)
+    assert plan.car_grid and plan.car_reason == "netz_pflicht" and plan.car_kw == 11.04 and plan.car_no_pv_wait
+    assert plan.car_block[0] == now and plan.uncovered_kwh > 30
+    # the dashboard plan shows the same block before the car is plugged in
+    w = P.charge_windows(_dec31(now, present=False))[0]
+    assert w.kind == "abfahrt" and w.start == now and w.running
+    # it runs through the following quarter hours and ends with the target
+    later = _dec31(now + timedelta(hours=1), grid_running=True)
+    later.car.soc = 35.0
+    assert P.make_plan(later).car_grid
+    later.car.soc = 60.0
+    assert not P.make_plan(later).car_grid
+
+
+def test_grid_block_still_waits_when_pv_may_come():
+    now = datetime(2026, 12, 31, 12, 15, tzinfo=TZ)
+    dep_start = _dec31(now).departures[0].start
+    # a sunnier forecast for the hours before the departure: latest block as before
+    inp = _dec31(now)
+    inp.forecast = [P.ForecastHour(end=r.end, kwh=r.kwh * 2.5) for r in inp.forecast]
+    assert P.pv_may_help_car(inp, dep_start)
+    plan = P.make_plan(inp)
+    assert not plan.car_grid and not plan.car_no_pv_wait and plan.car_block[1] == dep_start
+    # real surplus right now counts, whatever the forecast says
+    assert P.pv_may_help_car(_dec31(now, pv_kw=5.2), dep_start)
+    # no forecast, or one that ends before the PV day ahead of the departure: unknown -> wait
+    assert P.pv_may_help_car(_dec31(now, forecast=[]), dep_start)
+    inp = _dec31(now)
+    inp.departures[0].start += timedelta(days=2)
+    assert P.pv_may_help_car(inp, inp.departures[0].start)
+    # the forecast ends today, but the departure is before tomorrow's PV start: known
+    inp = _dec31(now)
+    inp.forecast = [r for r in inp.forecast if r.end.date() == now.date()]
+    assert not P.pv_may_help_car(inp, dep_start)
+    # a cheaper block later still wins: only equally cheap blocks move forward
+    inp = _dec31(now)
+    night = dep_start.replace(hour=0, minute=0)
+    inp.prices = [P.PriceSlot(now.replace(hour=0, minute=0), night, 0.3056),
+                  P.PriceSlot(night, night + timedelta(hours=5), 0.15)]
+    plan = P.make_plan(inp)
+    assert not plan.car_grid and plan.car_block[0] >= night
